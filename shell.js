@@ -105,7 +105,7 @@ function initGoogle(){
      gm.textContent='در حال انتقال به صفحه امن ورود گوگل…';
      const {error}=await sbClient.auth.signInWithOAuth({
        provider:'google',
-       options:{redirectTo:location.origin+location.pathname,queryParams:{prompt:'select_account'}}
+       options:{redirectTo:'https://projemanji.github.io/evan-website/',queryParams:{prompt:'select_account'}}
      });
      if(error)gm.textContent='خطا در ورود: '+error.message;
    };
