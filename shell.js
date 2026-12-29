@@ -60,19 +60,58 @@ document.querySelectorAll('.u-links button').forEach(b=>b.onclick=()=>{show($('u
 $('authClose').onclick=()=>show($('authModal'),false);$('userClose').onclick=()=>show($('userModal'),false);
 document.querySelectorAll('.modal').forEach(m=>m.addEventListener('mousedown',e=>{if(e.target===m)m.hidden=true}));
 addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.modal').forEach(m=>m.hidden=true)});
-$('logout').onclick=()=>{LS('evan_session','');try{window.google&&google.accounts.id.disableAutoSelect()}catch(e){}renderAcct();show($('userModal'),false)};
+$('logout').onclick=async()=>{if(sbClient)await sbClient.auth.signOut();LS('evan_session','');renderAcct();show($('userModal'),false)};
 $('authForm').addEventListener('submit',async e=>{e.preventDefault();msg.className='msg';const email=$('fEmail').value.trim().toLowerCase(),pw=$('fPass').value,name=$('fName').value.trim();
  try{const U=users();
   if(mode==='signup'){if(pw.length<8){msg.textContent='گذرواژه باید حداقل ۸ نویسه باشد.';return}if(U[email]){msg.textContent='با این ایمیل قبلاً حساب ساخته شده است.';return}
    const salt=crypto.getRandomValues(new Uint8Array(16));U[email]={name:name||email.split('@')[0],salt:b64(salt),h:await hash(pw,salt)};saveUsers(U);setSession({provider:'local',email,name:U[email].name});show($('authModal'),false)}
   else{const u=U[email];if(!u||await hash(pw,unb64(u.salt))!==u.h){msg.textContent='ایمیل یا گذرواژه درست نیست.';return}setSession({provider:'local',email,name:u.name});show($('authModal'),false)}
   $('authForm').reset()}catch(err){msg.textContent=err.message||'خطا در ورود'}});
-let gDone=false;
-function jwt(t){const p=t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(p),c=>c.charCodeAt(0))))}
-function initGoogle(){const id=C.GOOGLE_CLIENT_ID,gm=$('gMsg');if(!id){gm.textContent='ورود با گوگل هنوز تنظیم نشده است: Client ID را در config.js قرار دهید (راهنما در README).';$('gBtn').innerHTML='<button class="tb-btn" disabled style="opacity:.6">Sign in with Google (نیازمند تنظیم)</button>';return}
- if(gDone)return;const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;s.onerror=()=>{gm.textContent='بارگذاری سرویس گوگل ممکن نشد؛ اتصال اینترنت را بررسی کنید.'};
- s.onload=()=>{gDone=true;google.accounts.id.initialize({client_id:id,callback:r=>{try{const p=jwt(r.credential);if(p.aud!==id||p.exp*1000<Date.now()||!/accounts\.google\.com$/.test(p.iss))throw 0;setSession({provider:'google',email:p.email,name:p.name,picture:p.picture});show($('authModal'),false)}catch(e){gm.textContent='پاسخ گوگل معتبر نبود.'}}});google.accounts.id.renderButton($('gBtn'),{theme:'filled_black',size:'large',shape:'pill',text:'continue_with',locale:'fa',width:300})};document.head.append(s)}
-
+let sbClient=null,sbLoading=false;
+function initGoogle(){
+ const gm=$('gMsg'),btn=$('gBtn');
+ if(!C.SUPABASE_URL||!C.SUPABASE_PUBLISHABLE_KEY){
+   gm.textContent='تنظیمات اتصال حساب کاربری کامل نیست.';return;
+ }
+ if(!window.supabase){
+   if(sbLoading)return;
+   sbLoading=true;
+   const script=document.createElement('script');
+   script.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
+   script.onload=()=>{sbLoading=false;initGoogle()};
+   script.onerror=()=>{sbLoading=false;gm.textContent='بارگذاری سرویس ورود ممکن نشد.'};
+   document.head.append(script);return;
+ }
+ if(!sbClient){
+   sbClient=window.supabase.createClient(C.SUPABASE_URL,C.SUPABASE_PUBLISHABLE_KEY,{
+     auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}
+   });
+   sbClient.auth.getSession().then(({data})=>{
+     const u=data.session&&data.session.user;
+     if(u)setSession({provider:'google',email:u.email||'',name:u.user_metadata?.full_name||u.user_metadata?.name||u.email||'',picture:u.user_metadata?.avatar_url||u.user_metadata?.picture||''});
+   });
+   sbClient.auth.onAuthStateChange((event,session)=>{
+     if(session&&session.user){
+       const u=session.user;
+       setSession({provider:u.app_metadata?.provider||'google',email:u.email||'',name:u.user_metadata?.full_name||u.user_metadata?.name||u.email||'',picture:u.user_metadata?.avatar_url||u.user_metadata?.picture||''});
+       show($('authModal'),false);
+     } else if(event==='SIGNED_OUT'){LS('evan_session','');renderAcct();}
+   });
+ }
+ if(!btn.dataset.supabaseReady){
+   btn.dataset.supabaseReady='1';btn.innerHTML='';
+   const b=document.createElement('button');b.type='button';b.className='tb-btn';b.textContent='ادامه با Google';
+   b.onclick=async()=>{
+     gm.textContent='در حال انتقال به صفحه امن ورود گوگل…';
+     const {error}=await sbClient.auth.signInWithOAuth({
+       provider:'google',
+       options:{redirectTo:location.origin+location.pathname,queryParams:{prompt:'select_account'}}
+     });
+     if(error)gm.textContent='خطا در ورود: '+error.message;
+   };
+   btn.append(b);
+ }
+}
 /* ---------- user dial (منوی شعاعی دسترسی سریع) ---------- */
 (function(){const NS='http://www.w3.org/2000/svg',g=$('segs'),hint=$('dialHint'),def=hint.textContent;
  const ICON={atom:'<circle cx="12" cy="12" r="1.7"/><ellipse cx="12" cy="12" rx="9" ry="3.6"/><ellipse cx="12" cy="12" rx="9" ry="3.6" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="9" ry="3.6" transform="rotate(120 12 12)"/>',
